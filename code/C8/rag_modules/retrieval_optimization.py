@@ -32,7 +32,7 @@ class RetrievalOptimizationModule:
 
         # 向量检索器
         self.vector_retriever = self.vectorstore.as_retriever(
-            search_type="similarity",
+            search_type="similarity", # 使用相似度搜索
             search_kwargs={"k": 5}
         )
 
@@ -63,7 +63,7 @@ class RetrievalOptimizationModule:
 
         # 使用RRF重排
         reranked_docs = self._rrf_rerank(vector_docs, bm25_docs)
-        return reranked_docs[:top_k]
+        return reranked_docs[:top_k] # 返回前top_k个结果
     
     def metadata_filtered_search(self, query: str, filters: Dict[str, Any], top_k: int = 5) -> List[Document]:
         """
@@ -78,20 +78,20 @@ class RetrievalOptimizationModule:
             过滤后的文档列表
         """
         # 先进行混合检索，获取更多候选
-        docs = self.hybrid_search(query, top_k * 3)
+        docs = self.hybrid_search(query, top_k * 3) # 获取更多候选以便过滤,数量是top_k的3倍
         
         # 应用元数据过滤
         filtered_docs = []
         for doc in docs:
-            match = True
+            match = True # 假设匹配
             for key, value in filters.items():
                 if key in doc.metadata:
                     if isinstance(value, list):
-                        if doc.metadata[key] not in value:
+                        if doc.metadata[key] not in value: # 如果不在列表中则跳出
                             match = False
                             break
                     else:
-                        if doc.metadata[key] != value:
+                        if doc.metadata[key] != value: # 如果不匹配则跳出
                             match = False
                             break
                 else:
@@ -99,7 +99,7 @@ class RetrievalOptimizationModule:
                     break
             
             if match:
-                filtered_docs.append(doc)
+                filtered_docs.append(doc) # 添加匹配的文档
                 if len(filtered_docs) >= top_k:
                     break
         
@@ -117,18 +117,17 @@ class RetrievalOptimizationModule:
         Returns:
             重排后的文档列表
         """
-        doc_scores = {}
-        doc_objects = {}
+        doc_scores = {} # 文档ID到RRF分数的映射
+        doc_objects = {} # 文档ID到Document对象的映射
 
         # 计算向量检索结果的RRF分数
         for rank, doc in enumerate(vector_docs):
             # 使用文档内容的哈希作为唯一标识
-            doc_id = hash(doc.page_content)
-            doc_objects[doc_id] = doc
-
+            doc_id = hash(doc.page_content) 
+            doc_objects[doc_id] = doc # 保存Document对象
             # RRF公式: 1 / (k + rank)
-            rrf_score = 1.0 / (k + rank + 1)
-            doc_scores[doc_id] = doc_scores.get(doc_id, 0) + rrf_score
+            rrf_score = 1.0 / (k + rank + 1) # rank从0开始计数
+            doc_scores[doc_id] = doc_scores.get(doc_id, 0) + rrf_score # 累加RRF分数，如果文档在两个检索中都出现则累加
 
             logger.debug(f"向量检索 - 文档{rank+1}: RRF分数 = {rrf_score:.4f}")
 
@@ -138,12 +137,12 @@ class RetrievalOptimizationModule:
             doc_objects[doc_id] = doc
 
             rrf_score = 1.0 / (k + rank + 1)
-            doc_scores[doc_id] = doc_scores.get(doc_id, 0) + rrf_score
+            doc_scores[doc_id] = doc_scores.get(doc_id, 0) + rrf_score # 累加RRF分数
 
             logger.debug(f"BM25检索 - 文档{rank+1}: RRF分数 = {rrf_score:.4f}")
 
         # 按最终RRF分数排序
-        sorted_docs = sorted(doc_scores.items(), key=lambda x: x[1], reverse=True)
+        sorted_docs = sorted(doc_scores.items(), key=lambda x: x[1], reverse=True) 
 
         # 构建最终结果
         reranked_docs = []
