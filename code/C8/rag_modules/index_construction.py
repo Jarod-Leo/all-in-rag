@@ -34,9 +34,9 @@ class IndexConstructionModule:
         logger.info(f"正在初始化嵌入模型: {self.model_name}")
         
         self.embeddings = HuggingFaceEmbeddings(
-            model_name=self.model_name,
-            model_kwargs={'device': 'cpu'},
-            encode_kwargs={'normalize_embeddings': True}
+            model_name=self.model_name, # 使用指定的模型名称
+            model_kwargs={'device': 'cpu'}, # 在CPU上运行
+            encode_kwargs={'normalize_embeddings': True} # 归一化嵌入向量
         )
         
         logger.info("嵌入模型初始化完成")
@@ -76,7 +76,7 @@ class IndexConstructionModule:
             raise ValueError("请先构建向量索引")
         
         logger.info(f"正在添加 {len(new_chunks)} 个新文档到索引...")
-        self.vectorstore.add_documents(new_chunks)
+        self.vectorstore.add_documents(new_chunks) # 添加新文档
         logger.info("新文档添加完成")
 
     def save_index(self):
@@ -87,10 +87,10 @@ class IndexConstructionModule:
             raise ValueError("请先构建向量索引")
 
         # 确保保存目录存在
-        Path(self.index_save_path).mkdir(parents=True, exist_ok=True)
+        Path(self.index_save_path).mkdir(parents=True, exist_ok=True) # 创建目录，Path().mkdir(parents=True, exist_ok=True) 确保所有父目录都存在
 
-        self.vectorstore.save_local(self.index_save_path)
-        logger.info(f"向量索引已保存到: {self.index_save_path}")
+        self.vectorstore.save_local(self.index_save_path) # 保存索引到本地
+        logger.info(f"向量索引已保存到: {self.index_save_path}") 
     
     def load_index(self):
         """
@@ -102,7 +102,7 @@ class IndexConstructionModule:
         if not self.embeddings:
             self.setup_embeddings()
 
-        if not Path(self.index_save_path).exists():
+        if not Path(self.index_save_path).exists(): # 检查索引路径是否存在
             logger.info(f"索引路径不存在: {self.index_save_path}，将构建新索引")
             return None
 
@@ -110,8 +110,8 @@ class IndexConstructionModule:
             self.vectorstore = FAISS.load_local(
                 self.index_save_path,
                 self.embeddings,
-                allow_dangerous_deserialization=True
-            )
+                allow_dangerous_deserialization=True # 允许反序列化,防止安全问题
+            ) # 加载本地索引
             logger.info(f"向量索引已从 {self.index_save_path} 加载")
             return self.vectorstore
         except Exception as e:
