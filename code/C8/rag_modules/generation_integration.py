@@ -45,7 +45,7 @@ class GenerationIntegrationModule:
             temperature=self.temperature,
             max_tokens=self.max_tokens,
             moonshot_api_key=api_key
-        )
+        ) # 初始化Moonshot LLM
         
         logger.info("LLM初始化完成")
     
@@ -60,7 +60,7 @@ class GenerationIntegrationModule:
         Returns:
             生成的回答
         """
-        context = self._build_context(context_docs)
+        context = self._build_context(context_docs) # 构建上下文字符串
 
         prompt = ChatPromptTemplate.from_template("""
 你是一位专业的烹饪助手。请根据以下食谱信息回答用户的问题。
@@ -76,7 +76,7 @@ class GenerationIntegrationModule:
 
         # 使用LCEL构建链
         chain = (
-            {"question": RunnablePassthrough(), "context": lambda _: context}
+            {"question": RunnablePassthrough(), "context": lambda _: context} # 构建输入映射"question"和"context"对应prompt变量，RunnablePassthrough表示直接传入原始值，lambda函数用于传入上下文字符串
             | prompt
             | self.llm
             | StrOutputParser()
@@ -190,7 +190,7 @@ class GenerationIntegrationModule:
             | StrOutputParser()
         )
 
-        response = chain.invoke(query).strip()
+        response = chain.invoke(query).strip() # strip去除多余空白
 
         # 记录重写结果
         if response != query:
@@ -237,7 +237,7 @@ class GenerationIntegrationModule:
             | StrOutputParser()
         )
 
-        result = chain.invoke(query).strip().lower()
+        result = chain.invoke(query).strip().lower() # strip去除多余空白，lower转小写
 
         # 确保返回有效的路由类型
         if result in ['list', 'detail', 'general']:
@@ -262,14 +262,14 @@ class GenerationIntegrationModule:
         # 提取菜品名称
         dish_names = []
         for doc in context_docs:
-            dish_name = doc.metadata.get('dish_name', '未知菜品')
-            if dish_name not in dish_names:
-                dish_names.append(dish_name)
+            dish_name = doc.metadata.get('dish_name', '未知菜品') # 从元数据中获取菜品名称
+            if dish_name not in dish_names: # 避免重复
+                dish_names.append(dish_name) 
 
         # 构建简洁的列表回答
-        if len(dish_names) == 1:
+        if len(dish_names) == 1: # 只有一个菜品
             return f"为您推荐：{dish_names[0]}"
-        elif len(dish_names) <= 3:
+        elif len(dish_names) <= 3: # 三个及以下菜品
             return f"为您推荐以下菜品：\n" + "\n".join([f"{i+1}. {name}" for i, name in enumerate(dish_names)])
         else:
             return f"为您推荐以下菜品：\n" + "\n".join([f"{i+1}. {name}" for i, name in enumerate(dish_names[:3])]) + f"\n\n还有其他 {len(dish_names)-3} 道菜品可供选择。"
@@ -306,7 +306,7 @@ class GenerationIntegrationModule:
             | StrOutputParser()
         )
 
-        for chunk in chain.stream(query):
+        for chunk in chain.stream(query): # 流式生成回答，就是不断产出回答片段
             yield chunk
 
     def generate_step_by_step_answer_stream(self, query: str, context_docs: List[Document]):
@@ -372,11 +372,11 @@ class GenerationIntegrationModule:
         Returns:
             格式化的上下文字符串
         """
-        if not docs:
+        if not docs: 
             return "暂无相关食谱信息。"
         
-        context_parts = []
-        current_length = 0
+        context_parts = [] # 上下文部分列表
+        current_length = 0 # 当前长度计数
         
         for i, doc in enumerate(docs, 1):
             # 添加元数据信息
@@ -389,13 +389,13 @@ class GenerationIntegrationModule:
                 metadata_info += f" | 难度: {doc.metadata['difficulty']}"
             
             # 构建文档文本
-            doc_text = f"{metadata_info}\n{doc.page_content}\n"
+            doc_text = f"{metadata_info}\n{doc.page_content}\n" # 文档内容，加上元数据
             
             # 检查长度限制
             if current_length + len(doc_text) > max_length:
                 break
             
-            context_parts.append(doc_text)
-            current_length += len(doc_text)
+            context_parts.append(doc_text) # 添加到上下文部分列表
+            current_length += len(doc_text) # 更新当前长度计数
         
-        return "\n" + "="*50 + "\n".join(context_parts)
+        return "\n" + "="*50 + "\n".join(context_parts) # 拼接所有上下文部分
