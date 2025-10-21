@@ -32,18 +32,18 @@ class MilvusIndexConstructionModule:
             dimension: 向量维度
             model_name: 嵌入模型名称
         """
-        self.host = host
-        self.port = port
-        self.collection_name = collection_name
-        self.dimension = dimension
-        self.model_name = model_name
+        self.host = host # Milvus服务器地址
+        self.port = port # Milvus服务器端口
+        self.collection_name = collection_name # Milvus集合名称
+        self.dimension = dimension # 向量维度
+        self.model_name = model_name # 嵌入模型名称
         
-        self.client = None
-        self.embeddings = None
-        self.collection_created = False
+        self.client = None # Milvus客户端
+        self.embeddings = None # 嵌入模型实例
+        self.collection_created = False # 集合是否已创建
         
-        self._setup_client()
-        self._setup_embeddings()
+        self._setup_client() # 初始化Milvus客户端
+        self._setup_embeddings() # 初始化嵌入模型
     
     def _safe_truncate(self, text: str, max_length: int) -> str:
         """
@@ -58,7 +58,7 @@ class MilvusIndexConstructionModule:
         """
         if text is None:
             return ""
-        return str(text)[:max_length]
+        return str(text)[:max_length] # 截取字符串到最大长度,str(text)[:max_length]
     
     def _setup_client(self):
         """初始化Milvus客户端"""
@@ -69,7 +69,7 @@ class MilvusIndexConstructionModule:
             logger.info(f"已连接到Milvus服务器: {self.host}:{self.port}")
             
             # 测试连接
-            collections = self.client.list_collections()
+            collections = self.client.list_collections() # 获取当前集合列表
             logger.info(f"连接成功，当前集合: {collections}")
             
         except Exception as e:
@@ -109,7 +109,7 @@ class MilvusIndexConstructionModule:
             FieldSchema(name="doc_type", dtype=DataType.VARCHAR, max_length=50),
             FieldSchema(name="chunk_id", dtype=DataType.VARCHAR, max_length=150),
             FieldSchema(name="parent_id", dtype=DataType.VARCHAR, max_length=100)
-        ]
+        ] # 定义字段列表，用于创建集合模式
         
         # 创建集合模式
         schema = CollectionSchema(
@@ -151,7 +151,7 @@ class MilvusIndexConstructionModule:
             )
             
             logger.info(f"成功创建集合: {self.collection_name}")
-            self.collection_created = True
+            self.collection_created = True # 标记集合已创建
             
             return True
             
@@ -171,7 +171,7 @@ class MilvusIndexConstructionModule:
                 raise ValueError("请先创建集合")
             
             # 使用prepare_index_params创建正确的IndexParams对象
-            index_params = self.client.prepare_index_params()
+            index_params = self.client.prepare_index_params() 
             
             # 添加向量字段索引
             index_params.add_index(
@@ -181,7 +181,7 @@ class MilvusIndexConstructionModule:
                 params={
                     "M": 16,
                     "efConstruction": 200
-                }
+                } # HNSW索引参数，其中M表示邻居数量，efConstruction表示构建时的搜索深度
             )
             
             self.client.create_index(
@@ -213,16 +213,16 @@ class MilvusIndexConstructionModule:
         
         try:
             # 1. 创建集合（如果schema不兼容则强制重新创建）
-            if not self.create_collection(force_recreate=True):
+            if not self.create_collection(force_recreate=True): # 强制重新创建集合
                 return False
             
             # 2. 准备数据
             logger.info("正在生成向量embeddings...")
-            texts = [chunk.page_content for chunk in chunks]
-            vectors = self.embeddings.embed_documents(texts)
+            texts = [chunk.page_content for chunk in chunks] # 提取文本内容
+            vectors = self.embeddings.embed_documents(texts) # 生成向量
             
             # 3. 准备插入数据
-            entities = []
+            entities = [] # 存储待插入的数据实体，实体列表作用是批量插入数据
             for i, (chunk, vector) in enumerate(zip(chunks, vectors)):
                 entity = {
                     "id": self._safe_truncate(chunk.metadata.get("chunk_id", f"chunk_{i}"), 150),
@@ -237,8 +237,8 @@ class MilvusIndexConstructionModule:
                     "doc_type": self._safe_truncate(chunk.metadata.get("doc_type", ""), 50),
                     "chunk_id": self._safe_truncate(chunk.metadata.get("chunk_id", f"chunk_{i}"), 150),
                     "parent_id": self._safe_truncate(chunk.metadata.get("parent_id", ""), 100)
-                }
-                entities.append(entity)
+                } # 准备单条数据实体
+                entities.append(entity) # 添加到实体列表
             
             # 4. 批量插入数据
             logger.info("正在插入向量数据...")
@@ -296,7 +296,7 @@ class MilvusIndexConstructionModule:
                 entity = {
                     "id": self._safe_truncate(chunk.metadata.get("chunk_id", f"new_chunk_{i}_{int(time.time())}"), 150),
                     "vector": vector,
-                    "text": self._safe_truncate(chunk.page_content, 15000),
+                    "text": self._safe_truncate(chunk.page_content, 15000), # 截取文本到最大长度
                     "node_id": self._safe_truncate(chunk.metadata.get("node_id", ""), 100),
                     "recipe_name": self._safe_truncate(chunk.metadata.get("recipe_name", ""), 300),
                     "node_type": self._safe_truncate(chunk.metadata.get("node_type", ""), 100),
@@ -344,23 +344,23 @@ class MilvusIndexConstructionModule:
             # 构建过滤表达式
             filter_expr = ""
             if filters:
-                filter_conditions = []
-                for key, value in filters.items():
-                    if isinstance(value, str):
-                        filter_conditions.append(f'{key} == "{value}"')
-                    elif isinstance(value, (int, float)):
+                filter_conditions = [] # 存储过滤条件
+                for key, value in filters.items(): # 构建过滤条件
+                    if isinstance(value, str): # 检查是否是字符串
+                        filter_conditions.append(f'{key} == "{value}"') # 字符串值需要加引号
+                    elif isinstance(value, (int, float)): # 检查是否是数字
                         filter_conditions.append(f'{key} == {value}')
-                    elif isinstance(value, list):
+                    elif isinstance(value, list): # 检查是否是列表
                         # 支持IN操作
-                        if all(isinstance(v, str) for v in value):
-                            value_str = '", "'.join(value)
+                        if all(isinstance(v, str) for v in value): # 列表中全是字符串
+                            value_str = '", "'.join(value) # 拼接字符串列表
                             filter_conditions.append(f'{key} in ["{value_str}"]')
                         else:
-                            value_str = ', '.join(map(str, value))
+                            value_str = ', '.join(map(str, value)) # 拼接非字符串列表
                             filter_conditions.append(f'{key} in [{value_str}]')
                 
-                if filter_conditions:
-                    filter_expr = " and ".join(filter_conditions)
+                if filter_conditions: # 如果有过滤条件则连接
+                    filter_expr = " and ".join(filter_conditions) 
             
             # 执行搜索 - 修复参数传递
             search_params = {
@@ -384,11 +384,11 @@ class MilvusIndexConstructionModule:
             if filter_expr:
                 search_kwargs["filter"] = filter_expr
                 
-            results = self.client.search(**search_kwargs)
+            results = self.client.search(**search_kwargs) 
             
             # 处理结果
-            formatted_results = []
-            if results and len(results) > 0:
+            formatted_results = [] # 存储格式化后的结果
+            if results and len(results) > 0: # 检查是否有结果
                 for hit in results[0]:  # results[0]因为我们只发送了一个查询向量
                     result = {
                         "id": hit["id"],
@@ -406,9 +406,9 @@ class MilvusIndexConstructionModule:
                             "parent_id": hit["entity"]["parent_id"]
                         }
                     }
-                    formatted_results.append(result)
+                    formatted_results.append(result) # 添加到结果列表
             
-            return formatted_results
+            return formatted_results 
             
         except Exception as e:
             logger.error(f"相似度搜索失败: {e}")
@@ -425,12 +425,12 @@ class MilvusIndexConstructionModule:
             if not self.collection_created:
                 return {"error": "集合未创建"}
             
-            stats = self.client.get_collection_stats(self.collection_name)
+            stats = self.client.get_collection_stats(self.collection_name) # 获取集合统计信息
             return {
                 "collection_name": self.collection_name,
-                "row_count": stats.get("row_count", 0),
-                "index_building_progress": stats.get("index_building_progress", 0),
-                "stats": stats
+                "row_count": stats.get("row_count", 0), # 向量数量
+                "index_building_progress": stats.get("index_building_progress", 0), # 索引构建进度
+                "stats": stats # 其他统计信息
             }
             
         except Exception as e:
