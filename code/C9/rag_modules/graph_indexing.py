@@ -46,16 +46,16 @@ class GraphIndexingModule:
     """
     
     def __init__(self, config, llm_client):
-        self.config = config
-        self.llm_client = llm_client
+        self.config = config # 配置参数
+        self.llm_client = llm_client # LLM客户端，用于生成全局主题
         
         # 键值对存储
-        self.entity_kv_store: Dict[str, EntityKeyValue] = {}
-        self.relation_kv_store: Dict[str, RelationKeyValue] = {}
+        self.entity_kv_store: Dict[str, EntityKeyValue] = {} # key: entity_id， value: EntityKeyValue
+        self.relation_kv_store: Dict[str, RelationKeyValue] = {} # key: relation_id, value: RelationKeyValue
         
         # 索引映射：key -> entity/relation IDs
-        self.key_to_entities: Dict[str, List[str]] = defaultdict(list)
-        self.key_to_relations: Dict[str, List[str]] = defaultdict(list)
+        self.key_to_entities: Dict[str, List[str]] = defaultdict(list) # key: index_key, value: list of entity_ids
+        self.key_to_relations: Dict[str, List[str]] = defaultdict(list) # key: index_key, value: list of relation_ids
         
     def create_entity_key_values(self, recipes: List[Any], ingredients: List[Any], 
                                 cooking_steps: List[Any]) -> Dict[str, EntityKeyValue]:
@@ -67,39 +67,39 @@ class GraphIndexingModule:
         
         # 处理菜谱实体
         for recipe in recipes:
-            entity_id = recipe.node_id
-            entity_name = recipe.name or f"菜谱_{entity_id}"
+            entity_id = recipe.node_id # 假设每个实体有唯一的 node_id
+            entity_name = recipe.name or f"菜谱_{entity_id}" # 名称为空时使用占位符
             
             # 构建详细内容
-            content_parts = [f"菜品名称: {entity_name}"]
+            content_parts = [f"菜品名称: {entity_name}"] # 基本信息
             
-            if hasattr(recipe, 'properties'):
+            if hasattr(recipe, 'properties'): # 检查是否有属性
                 props = recipe.properties
                 if props.get('description'):
-                    content_parts.append(f"描述: {props['description']}")
+                    content_parts.append(f"描述: {props['description']}") # 添加描述
                 if props.get('category'):
-                    content_parts.append(f"分类: {props['category']}")
+                    content_parts.append(f"分类: {props['category']}") # 添加分类
                 if props.get('cuisineType'):
-                    content_parts.append(f"菜系: {props['cuisineType']}")
+                    content_parts.append(f"菜系: {props['cuisineType']}") # 添加菜系
                 if props.get('difficulty'):
-                    content_parts.append(f"难度: {props['difficulty']}")
+                    content_parts.append(f"难度: {props['difficulty']}") # 添加难度
                 if props.get('cookingTime'):
-                    content_parts.append(f"制作时间: {props['cookingTime']}")
-            
+                    content_parts.append(f"制作时间: {props['cookingTime']}") # 添加制作时间
+
             # 创建键值对
             entity_kv = EntityKeyValue(
                 entity_name=entity_name,
                 index_keys=[entity_name],  # 使用名称作为唯一索引键
-                value_content='\n'.join(content_parts),
+                value_content='\n'.join(content_parts), 
                 entity_type="Recipe",
                 metadata={
                     "node_id": entity_id,
-                    "properties": getattr(recipe, 'properties', {})
+                    "properties": getattr(recipe, 'properties', {}) # 其他元数据
                 }
             )
             
-            self.entity_kv_store[entity_id] = entity_kv
-            self.key_to_entities[entity_name].append(entity_id)
+            self.entity_kv_store[entity_id] = entity_kv # 存储实体键值对
+            self.key_to_entities[entity_name].append(entity_id) # 建立索引映射
         
         # 处理食材实体
         for ingredient in ingredients:
@@ -174,11 +174,11 @@ class GraphIndexingModule:
         logger.info("开始创建关系键值对...")
         
         for i, (source_id, relation_type, target_id) in enumerate(relationships):
-            relation_id = f"rel_{i}_{source_id}_{target_id}"
+            relation_id = f"rel_{i}_{source_id}_{target_id}" # 唯一关系ID
             
             # 获取源实体和目标实体信息
-            source_entity = self.entity_kv_store.get(source_id)
-            target_entity = self.entity_kv_store.get(target_id)
+            source_entity = self.entity_kv_store.get(source_id) # 根据ID从cache获取源实体
+            target_entity = self.entity_kv_store.get(target_id) # 根据ID从cache获取目标实体
             
             if not source_entity or not target_entity:
                 continue
@@ -209,12 +209,12 @@ class GraphIndexingModule:
                     "created_from_graph": True
                 }
             )
-            
-            self.relation_kv_store[relation_id] = relation_kv
-            
+
+            self.relation_kv_store[relation_id] = relation_kv # 存储关系键值对
+
             # 为每个索引键建立映射
             for key in index_keys:
-                self.key_to_relations[key].append(relation_id)
+                self.key_to_relations[key].append(relation_id) # 建立索引映射，将关系ID映射到索引键
         
         logger.info(f"关系键值对创建完成，共 {len(self.relation_kv_store)} 个关系")
         return self.relation_kv_store
@@ -235,7 +235,7 @@ class GraphIndexingModule:
                 "烹饪原料",
                 f"{source_entity.entity_name}_食材",
                 target_entity.entity_name
-            ])
+            ]) # 添加相关主题键，包含实体名称、类型、关系等
         elif relation_type == "HAS_STEP":
             # 菜谱-步骤关系的主题键
             keys.extend([
@@ -253,9 +253,9 @@ class GraphIndexingModule:
             ])
         
         # 使用LLM增强关系索引键（可选）
-        if getattr(self.config, 'enable_llm_relation_keys', False):
-            enhanced_keys = self._llm_enhance_relation_keys(source_entity, target_entity, relation_type)
-            keys.extend(enhanced_keys)
+        if getattr(self.config, 'enable_llm_relation_keys', False): # 配置启用LLM增强
+            enhanced_keys = self._llm_enhance_relation_keys(source_entity, target_entity, relation_type) # 调用LLM生成主题
+            keys.extend(enhanced_keys) # 添加LLM生成的主题键
         
         # 去重并返回
         return list(set(keys))
@@ -285,8 +285,8 @@ class GraphIndexingModule:
                 max_tokens=200
             )
             
-            result = json.loads(response.choices[0].message.content.strip())
-            return result.get("keywords", [])
+            result = json.loads(response.choices[0].message.content.strip()) # 解析LLM响应
+            return result.get("keywords", []) # 返回关键词列表
             
         except Exception as e:
             logger.error(f"LLM增强关系索引键失败: {e}")
@@ -299,34 +299,34 @@ class GraphIndexingModule:
         logger.info("开始去重实体和关系...")
         
         # 实体去重：基于名称
-        name_to_entities = defaultdict(list)
-        for entity_id, entity_kv in self.entity_kv_store.items():
-            name_to_entities[entity_kv.entity_name].append(entity_id)
+        name_to_entities = defaultdict(list) # key: entity_name, value: list of entity_ids
+        for entity_id, entity_kv in self.entity_kv_store.items(): # 遍历所有实体
+            name_to_entities[entity_kv.entity_name].append(entity_id) # 按名称分组实体ID
         
         # 合并重复实体
         entities_to_remove = []
-        for name, entity_ids in name_to_entities.items():
+        for name, entity_ids in name_to_entities.items(): # 遍历每个名称对应的实体ID列表
             if len(entity_ids) > 1:
                 # 保留第一个，合并其他的内容
-                primary_id = entity_ids[0]
-                primary_entity = self.entity_kv_store[primary_id]
+                primary_id = entity_ids[0] # 第一个实体ID
+                primary_entity = self.entity_kv_store[primary_id] # 主实体
                 
-                for entity_id in entity_ids[1:]:
-                    duplicate_entity = self.entity_kv_store[entity_id]
+                for entity_id in entity_ids[1:]: # 遍历其他重复实体ID
+                    duplicate_entity = self.entity_kv_store[entity_id] # 重复实体
                     # 合并内容
-                    primary_entity.value_content += f"\n\n补充信息: {duplicate_entity.value_content}"
+                    primary_entity.value_content += f"\n\n补充信息: {duplicate_entity.value_content}" # 合并描述
                     # 标记删除
                     entities_to_remove.append(entity_id)
         
         # 删除重复实体
         for entity_id in entities_to_remove:
-            del self.entity_kv_store[entity_id]
+            del self.entity_kv_store[entity_id] # 从存储中删除实体
         
         # 关系去重：基于源-目标-类型
         relation_signature_to_ids = defaultdict(list)
         for relation_id, relation_kv in self.relation_kv_store.items():
-            signature = f"{relation_kv.source_entity}_{relation_kv.target_entity}_{relation_kv.relation_type}"
-            relation_signature_to_ids[signature].append(relation_id)
+            signature = f"{relation_kv.source_entity}_{relation_kv.target_entity}_{relation_kv.relation_type}" # 唯一签名
+            relation_signature_to_ids[signature].append(relation_id) # 按签名分组关系ID
         
         # 合并重复关系
         relations_to_remove = []
@@ -352,18 +352,18 @@ class GraphIndexingModule:
         
         # 重建实体映射
         for entity_id, entity_kv in self.entity_kv_store.items():
-            for key in entity_kv.index_keys:
-                self.key_to_entities[key].append(entity_id)
+            for key in entity_kv.index_keys: # 遍历每个索引键
+                self.key_to_entities[key].append(entity_id) # 添加到映射
         
         # 重建关系映射
         for relation_id, relation_kv in self.relation_kv_store.items():
-            for key in relation_kv.index_keys:
-                self.key_to_relations[key].append(relation_id)
+            for key in relation_kv.index_keys: # 遍历每个索引键
+                self.key_to_relations[key].append(relation_id) # 添加到映射
     
     def get_entities_by_key(self, key: str) -> List[EntityKeyValue]:
         """根据索引键获取实体"""
         entity_ids = self.key_to_entities.get(key, [])
-        return [self.entity_kv_store[eid] for eid in entity_ids if eid in self.entity_kv_store]
+        return [self.entity_kv_store[eid] for eid in entity_ids if eid in self.entity_kv_store] # 获取实体列表
     
     def get_relations_by_key(self, key: str) -> List[RelationKeyValue]:
         """根据索引键获取关系"""
