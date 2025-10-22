@@ -19,12 +19,12 @@ logger = logging.getLogger(__name__)
 @dataclass
 class RetrievalResult:
     """检索结果数据结构"""
-    content: str
-    node_id: str
-    node_type: str
-    relevance_score: float
+    content: str # 检索内容
+    node_id: str # 节点ID
+    node_type: str # 节点类型
+    relevance_score: float # 相关性评分
     retrieval_level: str  # 'low' or 'high'
-    metadata: Dict[str, Any]
+    metadata: Dict[str, Any] # 其他元数据
 
 class HybridRetrievalModule:
     """
@@ -38,16 +38,16 @@ class HybridRetrievalModule:
     """
     
     def __init__(self, config, milvus_module, data_module, llm_client):
-        self.config = config
-        self.milvus_module = milvus_module
-        self.data_module = data_module
-        self.llm_client = llm_client
-        self.driver = None
-        self.bm25_retriever = None
+        self.config = config # 配置参数
+        self.milvus_module = milvus_module # Milvus向量检索模块
+        self.data_module = data_module # 数据模块，提供图数据
+        self.llm_client = llm_client # LLM客户端，用于关键词提取等任务
+        self.driver = None # Neo4j驱动
+        self.bm25_retriever = None # BM25检索器
         
         # 图索引模块
-        self.graph_indexing = GraphIndexingModule(config, llm_client)
-        self.graph_indexed = False
+        self.graph_indexing = GraphIndexingModule(config, llm_client) # 图索引构建和查询
+        self.graph_indexed = False # 图索引是否已构建
         
     def initialize(self, chunks: List[Document]):
         """初始化检索系统"""
@@ -57,15 +57,16 @@ class HybridRetrievalModule:
         self.driver = GraphDatabase.driver(
             self.config.neo4j_uri, 
             auth=(self.config.neo4j_user, self.config.neo4j_password)
-        )
+        ) # Neo4j驱动连接
+        logger.info("已连接到Neo4j图数据库")
         
         # 初始化BM25检索器
         if chunks:
-            self.bm25_retriever = BM25Retriever.from_documents(chunks)
-            logger.info(f"BM25检索器初始化完成，文档数量: {len(chunks)}")
+            self.bm25_retriever = BM25Retriever.from_documents(chunks) # 基于文档块构建BM25检索器
+            logger.info(f"BM25检索器初始化完成，文档数量: {len(chunks)}") 
         
         # 初始化图索引
-        self._build_graph_index()
+        self._build_graph_index() 
         
     def _build_graph_index(self):
         """构建图索引"""
@@ -76,19 +77,19 @@ class HybridRetrievalModule:
         
         try:
             # 获取图数据
-            recipes = self.data_module.recipes
-            ingredients = self.data_module.ingredients
-            cooking_steps = self.data_module.cooking_steps
-            
-            # 创建实体键值对
+            recipes = self.data_module.recipes # 菜谱数据
+            ingredients = self.data_module.ingredients # 食材数据
+            cooking_steps = self.data_module.cooking_steps # 烹饪步骤数据
+
+            # 创建实体键值对，输入为从Neo4j获取的数据，输出为图索引的实体键值对
             self.graph_indexing.create_entity_key_values(recipes, ingredients, cooking_steps)
             
             # 创建关系键值对（这里需要从Neo4j获取关系数据）
-            relationships = self._extract_relationships_from_graph()
-            self.graph_indexing.create_relation_key_values(relationships)
+            relationships = self._extract_relationships_from_graph() # 从图中提取关系数据
+            self.graph_indexing.create_relation_key_values(relationships) # 创建关系键值对
             
             # 去重优化
-            self.graph_indexing.deduplicate_entities_and_relations()
+            self.graph_indexing.deduplicate_entities_and_relations() # 去重实体和关系
             
             self.graph_indexed = True
             stats = self.graph_indexing.get_statistics()
@@ -98,15 +99,17 @@ class HybridRetrievalModule:
             logger.error(f"构建图索引失败: {e}")
             
     def _extract_relationships_from_graph(self) -> List[Tuple[str, str, str]]:
-        """从Neo4j图中提取关系"""
+        """从Neo4j图中提取关系
+           返回值：列表，包含 (source_id, relation_type, target_id)
+        """
         relationships = []
         
         try:
             with self.driver.session() as session:
                 query = """
-                MATCH (source)-[r]->(target)
-                WHERE source.nodeId >= '200000000' OR target.nodeId >= '200000000'
-                RETURN source.nodeId as source_id, type(r) as relation_type, target.nodeId as target_id
+                MATCH (source)-[r]->(target) // 匹配源节点和目标节点之间的关系
+                WHERE source.nodeId >= '200000000' OR target.nodeId >= '200000000' // 只提取特定范围内的节点关系
+                RETURN source.nodeId as source_id, type(r) as relation_type, target.nodeId as target_id // 返回源节点ID、关系类型和目标节点ID
                 LIMIT 1000
                 """
                 result = session.run(query)
@@ -169,9 +172,9 @@ class HybridRetrievalModule:
                 max_tokens=500
             )
             
-            result = json.loads(response.choices[0].message.content.strip())
-            entity_keywords = result.get("entity_keywords", [])
-            topic_keywords = result.get("topic_keywords", [])
+            result = json.loads(response.choices[0].message.content.strip()) # 解析LLM返回的JSON内容，返回字典
+            entity_keywords = result.get("entity_keywords", []) # 获取实体级关键词列表
+            topic_keywords = result.get("topic_keywords", [])  # 获取主题级关键词列表
             
             logger.info(f"关键词提取完成 - 实体级: {entity_keywords}, 主题级: {topic_keywords}")
             return entity_keywords, topic_keywords
@@ -192,11 +195,11 @@ class HybridRetrievalModule:
         # 1. 使用图索引进行实体检索
         for keyword in entity_keywords:
             # 检索匹配的实体
-            entities = self.graph_indexing.get_entities_by_key(keyword)
+            entities = self.graph_indexing.get_entities_by_key(keyword) # 根据关键词获取匹配的实体，输入为关键词，输出为实体列表
             
             for entity in entities:
                 # 获取邻居信息
-                neighbors = self._get_node_neighbors(entity.metadata["node_id"], max_neighbors=2)
+                neighbors = self._get_node_neighbors(entity.metadata["node_id"], max_neighbors=2)  # 获取节点的一跳邻居信息，输入为节点ID，输出为邻居名称列表
                 
                 # 构建增强内容
                 enhanced_content = entity.value_content
@@ -219,11 +222,11 @@ class HybridRetrievalModule:
         
         # 2. 如果图索引结果不足，使用Neo4j进行补充检索
         if len(results) < top_k:
-            neo4j_results = self._neo4j_entity_level_search(entity_keywords, top_k - len(results))
+            neo4j_results = self._neo4j_entity_level_search(entity_keywords, top_k - len(results)) # Neo4j补充检索，输入为关键词列表和所需结果数量，输出为检索结果列表
             results.extend(neo4j_results)
             
         # 3. 按相关性排序并返回
-        results.sort(key=lambda x: x.relevance_score, reverse=True)
+        results.sort(key=lambda x: x.relevance_score, reverse=True) # 根据相关性评分降序排序
         
         logger.info(f"实体级检索完成，返回 {len(results)} 个结果")
         return results[:top_k]
@@ -235,18 +238,18 @@ class HybridRetrievalModule:
         try:
             with self.driver.session() as session:
                 cypher_query = """
-                UNWIND $keywords as keyword
-                CALL db.index.fulltext.queryNodes('recipe_fulltext_index', keyword + '*') 
-                YIELD node, score
-                WHERE node:Recipe
+                UNWIND $keywords as keyword // 展开关键词列表
+                CALL db.index.fulltext.queryNodes('recipe_fulltext_index', keyword + '*')  // 使用全文索引进行模糊匹配
+                YIELD node, score // 获取匹配节点和得分
+                WHERE node:Recipe // 只考虑Recipe节点
                 RETURN 
-                    node.nodeId as node_id,
-                    node.name as name,
-                    node.description as description,
-                    labels(node) as labels,
-                    score
-                ORDER BY score DESC
-                LIMIT $limit
+                    node.nodeId as node_id, // 返回节点ID
+                    node.name as name, // 返回菜品名称
+                    node.description as description, // 返回菜品描述
+                    labels(node) as labels, // 返回节点标签
+                    score // 返回匹配得分
+                ORDER BY score DESC // 按得分降序排序
+                LIMIT $limit // 限制返回结果数量
                 """
                 
                 result = session.run(cypher_query, {
@@ -289,12 +292,12 @@ class HybridRetrievalModule:
         # 1. 使用图索引进行关系/主题检索
         for keyword in topic_keywords:
             # 检索匹配的关系
-            relations = self.graph_indexing.get_relations_by_key(keyword)
+            relations = self.graph_indexing.get_relations_by_key(keyword) # 根据关键词获取匹配的关系，输入为关键词，输出为关系列表
             
             for relation in relations:
                 # 获取相关实体信息
-                source_entity = self.graph_indexing.entity_kv_store.get(relation.source_entity)
-                target_entity = self.graph_indexing.entity_kv_store.get(relation.target_entity)
+                source_entity = self.graph_indexing.entity_kv_store.get(relation.source_entity) # 获取源实体信息，输入为实体ID，输出为实体对象
+                target_entity = self.graph_indexing.entity_kv_store.get(relation.target_entity) # 获取目标实体信息，输入为实体ID，输出为实体对象
                 
                 if source_entity and target_entity:
                     # 构建丰富的主题内容
@@ -313,7 +316,7 @@ class HybridRetrievalModule:
                     results.append(RetrievalResult(
                         content='\n'.join(content_parts),
                         node_id=relation.source_entity,  # 以主要实体为ID
-                        node_type=source_entity.entity_type,
+                        node_type=source_entity.entity_type, # 以主要实体类型为节点类型
                         relevance_score=0.95,  # 主题匹配得分
                         retrieval_level="topic",
                         metadata={
@@ -328,7 +331,7 @@ class HybridRetrievalModule:
         
         # 2. 使用实体的分类信息进行主题检索
         for keyword in topic_keywords:
-            entities = self.graph_indexing.get_entities_by_key(keyword)
+            entities = self.graph_indexing.get_entities_by_key(keyword) # 根据关键词获取匹配的实体，输入为关键词，输出为实体列表
             for entity in entities:
                 if entity.entity_type == "Recipe":
                     # 构建分类主题内容
@@ -353,11 +356,11 @@ class HybridRetrievalModule:
         
         # 3. 如果结果不足，使用Neo4j进行补充检索
         if len(results) < top_k:
-            neo4j_results = self._neo4j_topic_level_search(topic_keywords, top_k - len(results))
+            neo4j_results = self._neo4j_topic_level_search(topic_keywords, top_k - len(results)) # Neo4j主题级补充检索，输入为关键词列表和所需结果数量，输出为检索结果列表
             results.extend(neo4j_results)
             
         # 4. 按相关性排序并返回
-        results.sort(key=lambda x: x.relevance_score, reverse=True)
+        results.sort(key=lambda x: x.relevance_score, reverse=True) # 根据相关性评分降序排序
         
         logger.info(f"主题级检索完成，返回 {len(results)} 个结果")
         return results[:top_k]
@@ -369,14 +372,14 @@ class HybridRetrievalModule:
         try:
             with self.driver.session() as session:
                 cypher_query = """
-                UNWIND $keywords as keyword
-                MATCH (r:Recipe)
-                WHERE r.category CONTAINS keyword 
-                   OR r.cuisineType CONTAINS keyword
-                   OR r.tags CONTAINS keyword
-                WITH r, keyword
-                OPTIONAL MATCH (r)-[:REQUIRES]->(i:Ingredient)
-                WITH r, keyword, collect(i.name)[0..3] as ingredients
+                UNWIND $keywords as keyword // 展开关键词列表
+                MATCH (r:Recipe) // 匹配Recipe节点
+                WHERE r.category CONTAINS keyword // 分类匹配
+                   OR r.cuisineType CONTAINS keyword // 菜系匹配
+                   OR r.tags CONTAINS keyword // 标签匹配
+                WITH r, keyword // 保留匹配的关键词
+                OPTIONAL MATCH (r)-[:REQUIRES]->(i:Ingredient) // 获取相关食材
+                WITH r, keyword, collect(i.name)[0..3] as ingredients // 收集最多前三个食材名称
                 RETURN 
                     r.nodeId as node_id,
                     r.name as name,
@@ -385,7 +388,7 @@ class HybridRetrievalModule:
                     r.difficulty as difficulty,
                     ingredients,
                     keyword as matched_keyword
-                ORDER BY r.difficulty ASC, r.name
+                ORDER BY r.difficulty ASC, r.name ASC // 按难度和名称升序排序
                 LIMIT $limit
                 """
                 
@@ -437,23 +440,23 @@ class HybridRetrievalModule:
         logger.info(f"开始双层检索: {query}")
         
         # 1. 提取关键词
-        entity_keywords, topic_keywords = self.extract_query_keywords(query)
+        entity_keywords, topic_keywords = self.extract_query_keywords(query) # 提取实体级和主题级关键词，输入为查询字符串，输出为两个关键词列表
         
         # 2. 执行双层检索
-        entity_results = self.entity_level_retrieval(entity_keywords, top_k)
-        topic_results = self.topic_level_retrieval(topic_keywords, top_k)
-        
+        entity_results = self.entity_level_retrieval(entity_keywords, top_k) # 实体级检索结果，输入为实体关键词列表和所需结果数量，输出为检索结果列表
+        topic_results = self.topic_level_retrieval(topic_keywords, top_k) # 主题级检索结果，输入为主题关键词列表和所需结果数量，输出为检索结果列表
+         
         # 3. 结果合并和排序
-        all_results = entity_results + topic_results
+        all_results = entity_results + topic_results # 合并实体级和主题级检索结果列表
         
         # 4. 去重和重排序
-        seen_nodes = set()
-        unique_results = []
+        seen_nodes = set() # 用于跟踪已见节点ID
+        unique_results = [] # 存储去重后的结果列表
         
-        for result in sorted(all_results, key=lambda x: x.relevance_score, reverse=True):
-            if result.node_id not in seen_nodes:
-                seen_nodes.add(result.node_id)
-                unique_results.append(result)
+        for result in sorted(all_results, key=lambda x: x.relevance_score, reverse=True): # 按相关性评分降序排序
+            if result.node_id not in seen_nodes: # 如果节点ID未见过
+                seen_nodes.add(result.node_id) # 添加节点ID到已见集合
+                unique_results.append(result) # 添加结果到唯一结果列表
         
         # 5. 转换为Document格式
         documents = []
@@ -470,10 +473,10 @@ class HybridRetrievalModule:
                     "relevance_score": result.relevance_score,
                     "recipe_name": recipe_name,  # 确保有recipe_name字段
                     "search_type": "dual_level",  # 设置搜索类型
-                    **result.metadata
+                    **result.metadata # 其他元数据
                 }
             )
-            documents.append(doc)
+            documents.append(doc) # 转换为Document对象
             
         logger.info(f"双层检索完成，返回 {len(documents)} 个文档")
         return documents
@@ -484,30 +487,30 @@ class HybridRetrievalModule:
         """
         try:
             # 使用Milvus进行向量检索
-            vector_docs = self.milvus_module.similarity_search(query, k=top_k*2)
+            vector_docs = self.milvus_module.similarity_search(query, k=top_k*2) # 多检索一些以便后续增强过滤
             
             # 用图信息增强结果并转换为Document对象
             enhanced_docs = []
             for result in vector_docs:
                 # 从Milvus结果创建Document对象
-                content = result.get("text", "")
-                metadata = result.get("metadata", {})
-                node_id = metadata.get("node_id")
+                content = result.get("text", "") # 获取文本内容
+                metadata = result.get("metadata", {}) # 获取元数据
+                node_id = metadata.get("node_id") # 获取节点ID
                 
                 if node_id:
                     # 从图中获取邻居信息
-                    neighbors = self._get_node_neighbors(node_id)
+                    neighbors = self._get_node_neighbors(node_id) # 获取节点的一跳邻居信息，输入为节点ID，输出为邻居名称列表
                     if neighbors:
                         # 将邻居信息添加到内容中
-                        neighbor_info = f"\n相关信息: {', '.join(neighbors[:3])}"
+                        neighbor_info = f"\n相关信息: {', '.join(neighbors[:3])}" # 最多添加前三个邻居
                         content += neighbor_info
                 
                 # 确保recipe_name字段正确设置
                 recipe_name = metadata.get("recipe_name", "未知菜品")
                 
                 # 调试：打印向量得分
-                vector_score = result.get("score", 0.0)
-                logger.debug(f"向量检索得分: {recipe_name} = {vector_score}")
+                vector_score = result.get("score", 0.0) # 获取向量检索得分
+                logger.debug(f"向量检索得分: {recipe_name} = {vector_score}") 
                 
                 # 创建Document对象
                 doc = Document(
@@ -532,9 +535,9 @@ class HybridRetrievalModule:
         try:
             with self.driver.session() as session:
                 query = """
-                MATCH (n {nodeId: $node_id})-[r]-(neighbor)
-                RETURN neighbor.name as name
-                LIMIT $limit
+                MATCH (n {nodeId: $node_id})-[r]-(neighbor) // 匹配节点及其邻居
+                RETURN neighbor.name as name // 返回邻居名称
+                LIMIT $limit // 限制返回数量
                 """
                 result = session.run(query, {"node_id": node_id, "limit": max_neighbors})
                 return [record["name"] for record in result if record["name"]]
@@ -557,22 +560,22 @@ class HybridRetrievalModule:
         
         # 3. Round-robin轮询合并
         merged_docs = []
-        seen_doc_ids = set()
-        max_len = max(len(dual_docs), len(vector_docs))
-        origin_len = len(dual_docs) + len(vector_docs)
+        seen_doc_ids = set() # 用于去重的节点ID集合
+        max_len = max(len(dual_docs), len(vector_docs)) # 取两个结果集的最大长度
+        origin_len = len(dual_docs) + len(vector_docs) # 原始总结果数
         
         for i in range(max_len):
             # 先添加双层检索结果
             if i < len(dual_docs):
                 doc = dual_docs[i]
-                doc_id = doc.metadata.get("node_id", hash(doc.page_content))
+                doc_id = doc.metadata.get("node_id", hash(doc.page_content)) # 使用节点ID或内容哈希作为唯一标识
                 if doc_id not in seen_doc_ids:
-                    seen_doc_ids.add(doc_id)
-                    doc.metadata["search_method"] = "dual_level"
-                    doc.metadata["round_robin_order"] = len(merged_docs)
+                    seen_doc_ids.add(doc_id) # 添加到已见集合
+                    doc.metadata["search_method"] = "dual_level" # 标记检索方法
+                    doc.metadata["round_robin_order"] = len(merged_docs)  # 记录合并顺序
                     # 设置统一的final_score字段
-                    doc.metadata["final_score"] = doc.metadata.get("relevance_score", 0.0)
-                    merged_docs.append(doc)
+                    doc.metadata["final_score"] = doc.metadata.get("relevance_score", 0.0) # 直接使用相关性评分
+                    merged_docs.append(doc) # 添加到合并结果列表
             
             # 再添加向量检索结果
             if i < len(vector_docs):
@@ -583,14 +586,14 @@ class HybridRetrievalModule:
                     doc.metadata["search_method"] = "vector_enhanced"
                     doc.metadata["round_robin_order"] = len(merged_docs)
                     # 设置统一的final_score字段（向量得分需要转换）
-                    vector_score = doc.metadata.get("score", 0.0)
+                    vector_score = doc.metadata.get("score", 0.0) # 获取向量得分
                     # COSINE距离转换为相似度：distance越小，相似度越高
-                    similarity_score = max(0.0, 1.0 - vector_score) if vector_score <= 1.0 else 0.0
-                    doc.metadata["final_score"] = similarity_score
+                    similarity_score = max(0.0, 1.0 - vector_score) if vector_score <= 1.0 else 0.0 
+                    doc.metadata["final_score"] = similarity_score # 使用转换后的相似度作为最终得分
                     merged_docs.append(doc)
         
         # 取前top_k个结果
-        final_docs = merged_docs[:top_k]
+        final_docs = merged_docs[:top_k] # 截取前top_k个结果
         
         logger.info(f"Round-robin合并：从总共{origin_len}个结果合并为{len(final_docs)}个文档")
         logger.info(f"混合检索完成，返回 {len(final_docs)} 个文档")
