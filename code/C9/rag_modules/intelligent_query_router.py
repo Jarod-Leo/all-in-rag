@@ -48,14 +48,14 @@ class IntelligentQueryRouter:
                  graph_rag_retrieval,    # 图RAG检索模块
                  llm_client,
                  config):
-        self.traditional_retrieval = traditional_retrieval
-        self.graph_rag_retrieval = graph_rag_retrieval
-        self.llm_client = llm_client
-        self.config = config
+        self.traditional_retrieval = traditional_retrieval # 传统混合检索模块
+        self.graph_rag_retrieval = graph_rag_retrieval    # 图RAG检索模块
+        self.llm_client = llm_client                     # LLM客户端
+        self.config = config                          # 配置参数
         
         # 路由统计
         self.route_stats = {
-            "traditional_count": 0,
+            "traditional_count": 0, 
             "graph_rag_count": 0,
             "combined_count": 0,
             "total_queries": 0
@@ -122,14 +122,14 @@ class IntelligentQueryRouter:
             result = json.loads(response.choices[0].message.content.strip())
             
             analysis = QueryAnalysis(
-                query_complexity=result.get("query_complexity", 0.5),
-                relationship_intensity=result.get("relationship_intensity", 0.5),
-                reasoning_required=result.get("reasoning_required", False),
-                entity_count=result.get("entity_count", 1),
-                recommended_strategy=SearchStrategy(result.get("recommended_strategy", "hybrid_traditional")),
-                confidence=result.get("confidence", 0.5),
-                reasoning=result.get("reasoning", "默认分析")
-            )
+                query_complexity=result.get("query_complexity", 0.5), # 查询复杂度
+                relationship_intensity=result.get("relationship_intensity", 0.5), # 关系密集度
+                reasoning_required=result.get("reasoning_required", False), # 是否需要推理
+                entity_count=result.get("entity_count", 1), # 实体数量
+                recommended_strategy=SearchStrategy(result.get("recommended_strategy", "hybrid_traditional")), # 推荐策略
+                confidence=result.get("confidence", 0.5), # 置信度
+                reasoning=result.get("reasoning", "默认分析") # 推荐理由
+            ) 
             
             logger.info(f"查询分析完成: {analysis.recommended_strategy.value} (置信度: {analysis.confidence:.2f})")
             return analysis
@@ -145,10 +145,10 @@ class IntelligentQueryRouter:
         complexity_keywords = ["为什么", "如何", "关系", "影响", "原因", "比较", "区别"]
         relation_keywords = ["配", "搭配", "组合", "相关", "联系", "连接"]
         
-        complexity = sum(1 for kw in complexity_keywords if kw in query) / len(complexity_keywords)
-        relation_intensity = sum(1 for kw in relation_keywords if kw in query) / len(relation_keywords)
+        complexity = sum(1 for kw in complexity_keywords if kw in query) / len(complexity_keywords) # 复杂度评分
+        relation_intensity = sum(1 for kw in relation_keywords if kw in query) / len(relation_keywords) # 关系密集度评分
         
-        if complexity > 0.3 or relation_intensity > 0.3:
+        if complexity > 0.3 or relation_intensity > 0.3: # 复杂查询
             strategy = SearchStrategy.GRAPH_RAG
         else:
             strategy = SearchStrategy.HYBRID_TRADITIONAL
@@ -179,20 +179,20 @@ class IntelligentQueryRouter:
         documents = []
         
         try:
-            if analysis.recommended_strategy == SearchStrategy.HYBRID_TRADITIONAL:
+            if analysis.recommended_strategy == SearchStrategy.HYBRID_TRADITIONAL: # 传统混合检索
                 logger.info("使用传统混合检索")
-                documents = self.traditional_retrieval.hybrid_search(query, top_k)
+                documents = self.traditional_retrieval.hybrid_search(query, top_k) 
                 
             elif analysis.recommended_strategy == SearchStrategy.GRAPH_RAG:
                 logger.info("🕸️ 使用图RAG检索")
-                documents = self.graph_rag_retrieval.graph_rag_search(query, top_k)
+                documents = self.graph_rag_retrieval.graph_rag_search(query, top_k) # 图RAG检索
                 
             elif analysis.recommended_strategy == SearchStrategy.COMBINED:
                 logger.info("🔄 使用组合检索策略")
-                documents = self._combined_search(query, top_k)
+                documents = self._combined_search(query, top_k) # 组合检索策略
             
-            # 4. 结果后处理
-            documents = self._post_process_results(documents, analysis)
+            # 4. 结果后处理，输入分析信息，输出优化结果
+            documents = self._post_process_results(documents, analysis) 
             
             logger.info(f"路由完成，返回 {len(documents)} 个结果")
             return documents, analysis
@@ -208,12 +208,12 @@ class IntelligentQueryRouter:
         组合搜索策略：结合传统检索和图RAG的优势
         """
         # 分配结果数量
-        traditional_k = max(1, top_k // 2)
-        graph_k = top_k - traditional_k
+        traditional_k = max(1, top_k // 2) # 至少1个给传统检索
+        graph_k = top_k - traditional_k # 剩余给图RAG检索
         
         # 执行两种检索
-        traditional_docs = self.traditional_retrieval.hybrid_search(query, traditional_k)
-        graph_docs = self.graph_rag_retrieval.graph_rag_search(query, graph_k)
+        traditional_docs = self.traditional_retrieval.hybrid_search(query, traditional_k) # 传统混合检索
+        graph_docs = self.graph_rag_retrieval.graph_rag_search(query, graph_k) # 图RAG检索
         
         # 合并和去重
         combined_docs = []
@@ -225,19 +225,19 @@ class IntelligentQueryRouter:
             # 先添加图RAG结果（通常质量更高）
             if i < len(graph_docs):
                 doc = graph_docs[i]
-                content_hash = hash(doc.page_content[:100])
-                if content_hash not in seen_contents:
-                    seen_contents.add(content_hash)
-                    doc.metadata["search_source"] = "graph_rag"
-                    combined_docs.append(doc)
+                content_hash = hash(doc.page_content[:100]) # 前100字符哈希去重
+                if content_hash not in seen_contents: # 去重
+                    seen_contents.add(content_hash) # 添加到已见集合
+                    doc.metadata["search_source"] = "graph_rag" # 标记来源
+                    combined_docs.append(doc) # 添加结果
             
             # 再添加传统检索结果
-            if i < len(traditional_docs):
-                doc = traditional_docs[i]
-                content_hash = hash(doc.page_content[:100])
+            if i < len(traditional_docs): # 传统检索结果
+                doc = traditional_docs[i] # 传统检索结果
+                content_hash = hash(doc.page_content[:100]) # 前100字符哈希去重
                 if content_hash not in seen_contents:
-                    seen_contents.add(content_hash)
-                    doc.metadata["search_source"] = "traditional"
+                    seen_contents.add(content_hash) # 添加到已见集合
+                    doc.metadata["search_source"] = "traditional" # 标记来源
                     combined_docs.append(doc)
         
         return combined_docs[:top_k]
@@ -249,23 +249,23 @@ class IntelligentQueryRouter:
         for doc in documents:
             # 添加路由信息到元数据
             doc.metadata.update({
-                "route_strategy": analysis.recommended_strategy.value,
-                "query_complexity": analysis.query_complexity,
-                "route_confidence": analysis.confidence
+                "route_strategy": analysis.recommended_strategy.value, # 路由策略
+                "query_complexity": analysis.query_complexity, # 查询复杂度
+                "route_confidence": analysis.confidence # 路由置信度
             })
         
         return documents
     
     def _update_route_stats(self, strategy: SearchStrategy):
         """更新路由统计"""
-        self.route_stats["total_queries"] += 1
+        self.route_stats["total_queries"] += 1 # 总查询数
         
         if strategy == SearchStrategy.HYBRID_TRADITIONAL:
-            self.route_stats["traditional_count"] += 1
-        elif strategy == SearchStrategy.GRAPH_RAG:
-            self.route_stats["graph_rag_count"] += 1
+            self.route_stats["traditional_count"] += 1 # 传统混合检索计数
+        elif strategy == SearchStrategy.GRAPH_RAG: 
+            self.route_stats["graph_rag_count"] += 1 # 图RAG检索计数
         elif strategy == SearchStrategy.COMBINED:
-            self.route_stats["combined_count"] += 1
+            self.route_stats["combined_count"] += 1 # 组合策略计数
     
     def get_route_statistics(self) -> Dict[str, Any]:
         """获取路由统计信息"""
@@ -274,15 +274,15 @@ class IntelligentQueryRouter:
             return self.route_stats
         
         return {
-            **self.route_stats,
-            "traditional_ratio": self.route_stats["traditional_count"] / total,
-            "graph_rag_ratio": self.route_stats["graph_rag_count"] / total,
-            "combined_ratio": self.route_stats["combined_count"] / total
+            **self.route_stats, # 原始统计数据
+            "traditional_ratio": self.route_stats["traditional_count"] / total, # 传统混合检索比例
+            "graph_rag_ratio": self.route_stats["graph_rag_count"] / total, # 图RAG检索比例
+            "combined_ratio": self.route_stats["combined_count"] / total # 组合策略比例
         }
     
     def explain_routing_decision(self, query: str) -> str:
         """解释路由决策过程"""
-        analysis = self.analyze_query(query)
+        analysis = self.analyze_query(query) # 分析查询
         
         explanation = f"""
         查询路由分析报告
