@@ -30,27 +30,27 @@ class GraphQuery:
     source_entities: List[str]
     target_entities: List[str] = None
     relation_types: List[str] = None
-    max_depth: int = 2
-    max_nodes: int = 50
-    constraints: Dict[str, Any] = None
+    max_depth: int = 2 # 最大遍历深度
+    max_nodes: int = 50 # 最大节点数
+    constraints: Dict[str, Any] = None # 附加约束条件
 
 @dataclass
 class GraphPath:
     """图路径结构"""
-    nodes: List[Dict[str, Any]]
-    relationships: List[Dict[str, Any]]
-    path_length: int
-    relevance_score: float
-    path_type: str
+    nodes: List[Dict[str, Any]] # 节点列表
+    relationships: List[Dict[str, Any]] # 关系列表
+    path_length: int # 路径长度
+    relevance_score: float # 相关性评分
+    path_type: str # 路径类型
 
 @dataclass
 class KnowledgeSubgraph:
     """知识子图结构"""
-    central_nodes: List[Dict[str, Any]]
-    connected_nodes: List[Dict[str, Any]]
-    relationships: List[Dict[str, Any]]
-    graph_metrics: Dict[str, float]
-    reasoning_chains: List[List[str]]
+    central_nodes: List[Dict[str, Any]] # 中心节点列表
+    connected_nodes: List[Dict[str, Any]] # 连接节点列表
+    relationships: List[Dict[str, Any]] # 关系列表
+    graph_metrics: Dict[str, float] # 图指标
+    reasoning_chains: List[List[str]] # 推理链
 
 class GraphRAGRetrieval:
     """
@@ -64,9 +64,9 @@ class GraphRAGRetrieval:
     """
     
     def __init__(self, config, llm_client):
-        self.config = config
-        self.llm_client = llm_client
-        self.driver = None
+        self.config = config # 配置对象
+        self.llm_client = llm_client # LLM客户端
+        self.driver = None # Neo4j驱动
         
         # 图结构缓存
         self.entity_cache = {}
@@ -109,9 +109,9 @@ class GraphRAGRetrieval:
                        n.name as name, n.category as category, degree
                 ORDER BY degree DESC
                 LIMIT 1000
-                """
+                """ # 查找具有最高度的前1000个实体，主要用于加速查询
                 
-                result = session.run(entity_query)
+                result = session.run(entity_query) # 执行查询
                 for record in result:
                     node_id = record["node_id"]
                     self.entity_cache[node_id] = {
@@ -119,19 +119,19 @@ class GraphRAGRetrieval:
                         "name": record["name"],
                         "category": record["category"],
                         "degree": record["degree"]
-                    }
+                    } # 缓存频率最高1000实体信息
                 
                 # 构建关系类型索引
                 relation_query = """
                 MATCH ()-[r]->()
                 RETURN type(r) as rel_type, count(r) as frequency
                 ORDER BY frequency DESC
-                """
+                """ # 统计所有关系类型及其频率
                 
                 result = session.run(relation_query)
                 for record in result:
-                    rel_type = record["rel_type"]
-                    self.relation_cache[rel_type] = record["frequency"]
+                    rel_type = record["rel_type"] # 关系类型
+                    self.relation_cache[rel_type] = record["frequency"] # 缓存关系类型及频率
                     
                 logger.info(f"索引构建完成: {len(self.entity_cache)}个实体, {len(self.relation_cache)}个关系类型")
                 
@@ -184,7 +184,7 @@ class GraphRAGRetrieval:
                 max_tokens=1000
             )
             
-            result = json.loads(response.choices[0].message.content.strip())
+            result = json.loads(response.choices[0].message.content.strip()) # choices[0]表示第一条回复，因为查询通常只有一条
             
             return GraphQuery(
                 query_type=QueryType(result.get("query_type", "subgraph")),
@@ -228,32 +228,32 @@ class GraphRAGRetrieval:
                 if graph_query.query_type == QueryType.MULTI_HOP:
                     cypher_query = f"""
                     // 多跳推理查询
-                    UNWIND $source_entities as source_name
-                    MATCH (source)
-                    WHERE source.name CONTAINS source_name OR source.nodeId = source_name
+                    UNWIND $source_entities as source_name // 展开源实体列表
+                    MATCH (source) // 匹配源实体节点
+                    WHERE source.name CONTAINS source_name OR source.nodeId = source_name // 支持部分匹配和ID匹配
                     
                     // 执行多跳遍历
-                    MATCH path = (source)-[*1..{max_depth}]-(target)
-                    WHERE NOT source = target
-                    {"AND ANY(label IN labels(target) WHERE label IN $target_labels)" if target_entities else ""}
+                    MATCH path = (source)-[*1..{max_depth}]-(target) // 多跳路径
+                    WHERE NOT source = target // 排除自环
+                    {"AND ANY(label IN labels(target) WHERE label IN $target_labels)" if target_entities else ""} // 目标实体标签过滤
                     
                     // 计算路径相关性
-                    WITH path, source, target,
-                         length(path) as path_len,
-                         relationships(path) as rels,
-                         nodes(path) as path_nodes
+                    WITH path, source, target, // 保留路径和节点
+                         length(path) as path_len, // 路径长度
+                         relationships(path) as rels, // 路径关系
+                         nodes(path) as path_nodes // 路径节点
                     
                     // 路径评分：短路径 + 高度数节点 + 关系类型匹配
-                    WITH path, source, target, path_len, rels, path_nodes,
+                    WITH path, source, target, path_len, rels, path_nodes, // 计算相关性评分
                          (1.0 / path_len) + 
                          (REDUCE(s = 0.0, n IN path_nodes | s + COUNT {{ (n)--() }}) / 10.0 / size(path_nodes)) +
-                         (CASE WHEN ANY(r IN rels WHERE type(r) IN $relation_types) THEN 0.3 ELSE 0.0 END) as relevance
+                         (CASE WHEN ANY(r IN rels WHERE type(r) IN $relation_types) THEN 0.3 ELSE 0.0 END) as relevance // 相关性评分
                     
                     ORDER BY relevance DESC
                     LIMIT 20
                     
                     RETURN path, source, target, path_len, rels, path_nodes, relevance
-                    """
+                    """ # 多跳推理查询
                     
                     result = session.run(cypher_query, {
                         "source_entities": source_entities,
@@ -262,17 +262,17 @@ class GraphRAGRetrieval:
                     })
                     
                     for record in result:
-                        path_data = self._parse_neo4j_path(record)
+                        path_data = self._parse_neo4j_path(record) # 解析路径数据，返回GraphPath对象
                         if path_data:
                             paths.append(path_data)
                 
-                elif graph_query.query_type == QueryType.ENTITY_RELATION:
+                elif graph_query.query_type == QueryType.ENTITY_RELATION: # 实体关系查询
                     # 实体间关系查询
-                    paths.extend(self._find_entity_relations(graph_query, session))
+                    paths.extend(self._find_entity_relations(graph_query, session)) # 调用辅助方法来查找关系
                 
-                elif graph_query.query_type == QueryType.PATH_FINDING:
+                elif graph_query.query_type == QueryType.PATH_FINDING: # 路径查找
                     # 最短路径查找
-                    paths.extend(self._find_shortest_paths(graph_query, session))
+                    paths.extend(self._find_shortest_paths(graph_query, session)) # 调用辅助方法来查找最短路径
                     
         except Exception as e:
             logger.error(f"多跳遍历失败: {e}")
@@ -289,54 +289,54 @@ class GraphRAGRetrieval:
         
         if not self.driver:
             logger.error("Neo4j连接未建立")
-            return self._fallback_subgraph_extraction(graph_query)
+            return self._fallback_subgraph_extraction(graph_query) # 返回空子图
         
         try:
             with self.driver.session() as session:
                 # 简化的子图提取（不依赖APOC）
                 cypher_query = f"""
                 // 找到源实体
-                UNWIND $source_entities as entity_name
-                MATCH (source)
-                WHERE source.name CONTAINS entity_name 
-                   OR source.nodeId = entity_name
+                UNWIND $source_entities as entity_name // 展开源实体列表
+                MATCH (source) // 匹配源实体节点
+                WHERE source.name CONTAINS entity_name // 支持部分匹配
+                   OR source.nodeId = entity_name // 支持ID匹配
                 
                 // 获取指定深度的邻居
-                MATCH (source)-[r*1..{graph_query.max_depth}]-(neighbor)
-                WITH source, collect(DISTINCT neighbor) as neighbors, 
-                     collect(DISTINCT r) as relationships
-                WHERE size(neighbors) <= $max_nodes
+                MATCH (source)-[r*1..{graph_query.max_depth}]-(neighbor) // 多跳邻居
+                WITH source, collect(DISTINCT neighbor) as neighbors,  // 收集邻居节点
+                     collect(DISTINCT r) as relationships // 收集关系
+                WHERE size(neighbors) <= $max_nodes // 限制最大节点数
                 
                 // 计算图指标
-                WITH source, neighbors, relationships,
-                     size(neighbors) as node_count,
-                     size(relationships) as rel_count
+                WITH source, neighbors, relationships, // 计算图指标
+                     size(neighbors) as node_count, // 节点数
+                     size(relationships) as rel_count // 关系数
                 
                 RETURN 
                     source,
-                    neighbors[0..{graph_query.max_nodes}] as nodes,
-                    relationships[0..{graph_query.max_nodes}] as rels,
+                    neighbors[0..{graph_query.max_nodes}] as nodes, // 限制返回节点数
+                    relationships[0..{graph_query.max_nodes}] as rels, // 限制返回关系数
                     {{
                         node_count: node_count,
                         relationship_count: rel_count,
-                        density: CASE WHEN node_count > 1 THEN toFloat(rel_count) / (node_count * (node_count - 1) / 2) ELSE 0.0 END
+                        density: CASE WHEN node_count > 1 THEN toFloat(rel_count) / (node_count * (node_count - 1) / 2) ELSE 0.0 END // 图密度
                     }} as metrics
-                """
+                """ # 子图提取查询
                 
                 result = session.run(cypher_query, {
-                    "source_entities": graph_query.source_entities,
-                    "max_nodes": graph_query.max_nodes
+                    "source_entities": graph_query.source_entities, # 源实体列表
+                    "max_nodes": graph_query.max_nodes # 最大节点数
                 })
                 
-                record = result.single()
+                record = result.single() # 只取第一条记录，因为子图提取通常只有一条结果
                 if record:
-                    return self._build_knowledge_subgraph(record)
+                    return self._build_knowledge_subgraph(record) # 构建KnowledgeSubgraph对象
                     
         except Exception as e:
             logger.error(f"子图提取失败: {e}")
             
         # 降级方案：简单邻居查询
-        return self._fallback_subgraph_extraction(graph_query)
+        return self._fallback_subgraph_extraction(graph_query) # 返回空子图
     
     def graph_structure_reasoning(self, subgraph: KnowledgeSubgraph, query: str) -> List[str]:
         """
@@ -347,16 +347,16 @@ class GraphRAGRetrieval:
         
         try:
             # 1. 识别推理模式
-            reasoning_patterns = self._identify_reasoning_patterns(subgraph)
+            reasoning_patterns = self._identify_reasoning_patterns(subgraph) # 识别推理模式，输入：子图，输出：推理模式列表
             
             # 2. 构建推理链
             for pattern in reasoning_patterns:
-                chain = self._build_reasoning_chain(pattern, subgraph)
+                chain = self._build_reasoning_chain(pattern, subgraph) # 构建推理链，输入：推理模式和子图，输出：推理链字符串
                 if chain:
                     reasoning_chains.append(chain)
             
             # 3. 验证推理链的可信度
-            validated_chains = self._validate_reasoning_chains(reasoning_chains, query)
+            validated_chains = self._validate_reasoning_chains(reasoning_chains, query) # 验证推理链，输入：推理链和查询，输出：可信推理链列表
             
             logger.info(f"图结构推理完成，生成 {len(validated_chains)} 条推理链")
             return validated_chains
@@ -370,24 +370,24 @@ class GraphRAGRetrieval:
         自适应查询规划：根据查询复杂度动态调整策略
         """
         # 分析查询复杂度
-        complexity_score = self._analyze_query_complexity(query)
+        complexity_score = self._analyze_query_complexity(query) # 0.0 - 1.0
         
         query_plans = []
         
         if complexity_score < 0.3:
             # 简单查询：直接邻居查询
             plan = GraphQuery(
-                query_type=QueryType.ENTITY_RELATION,
+                query_type=QueryType.ENTITY_RELATION, # 直接实体关系查询
                 source_entities=[query],
-                max_depth=1,
-                max_nodes=20
+                max_depth=1, # 单跳
+                max_nodes=20 # 限制节点数
             )
             query_plans.append(plan)
             
         elif complexity_score < 0.7:
             # 中等复杂度：多跳查询
             plan = GraphQuery(
-                query_type=QueryType.MULTI_HOP,
+                query_type=QueryType.MULTI_HOP, # 多跳查询
                 source_entities=[query],
                 max_depth=2,
                 max_nodes=50
@@ -397,18 +397,18 @@ class GraphRAGRetrieval:
         else:
             # 复杂查询：子图提取 + 推理
             plan1 = GraphQuery(
-                query_type=QueryType.SUBGRAPH,
-                source_entities=[query],
-                max_depth=3,
+                query_type=QueryType.SUBGRAPH, # 子图查询
+                source_entities=[query], # 源实体
+                max_depth=3, # 深度
                 max_nodes=100
             )
             plan2 = GraphQuery(
-                query_type=QueryType.MULTI_HOP,
-                source_entities=[query],
-                max_depth=3,
-                max_nodes=50
+                query_type=QueryType.MULTI_HOP, # 多跳查询
+                source_entities=[query], # 源实体
+                max_depth=3, # 深度
+                max_nodes=50 # 限制节点数
             )
-            query_plans.extend([plan1, plan2])
+            query_plans.extend([plan1, plan2]) # 组合多种查询策略
             
         return query_plans
     
@@ -423,7 +423,7 @@ class GraphRAGRetrieval:
             return []
         
         # 1. 查询意图理解
-        graph_query = self.understand_graph_query(query)
+        graph_query = self.understand_graph_query(query) # 理解图查询意图
         logger.info(f"查询类型: {graph_query.query_type.value}")
         
         results = []
@@ -432,25 +432,25 @@ class GraphRAGRetrieval:
             # 2. 根据查询类型执行不同策略
             if graph_query.query_type in [QueryType.MULTI_HOP, QueryType.PATH_FINDING]:
                 # 多跳遍历
-                paths = self.multi_hop_traversal(graph_query)
-                results.extend(self._paths_to_documents(paths, query))
+                paths = self.multi_hop_traversal(graph_query) # 获取路径结果，输入：图查询对象，输出：路径列表
+                results.extend(self._paths_to_documents(paths, query)) # 转换为Document对象，输入：路径列表和查询，输出：Document列表
                 
             elif graph_query.query_type == QueryType.SUBGRAPH:
                 # 子图提取
-                subgraph = self.extract_knowledge_subgraph(graph_query)
+                subgraph = self.extract_knowledge_subgraph(graph_query) # 获取子图结果，输入：图查询对象，输出：知识子图对象
                 
                 # 图结构推理
-                reasoning_chains = self.graph_structure_reasoning(subgraph, query)
+                reasoning_chains = self.graph_structure_reasoning(subgraph, query) # 获取推理链，输入：子图和查询，输出：推理链列表
                 
-                results.extend(self._subgraph_to_documents(subgraph, reasoning_chains, query))
+                results.extend(self._subgraph_to_documents(subgraph, reasoning_chains, query)) # 转换为Document对象，输入：子图、推理链和查询，输出：Document列表
                 
             elif graph_query.query_type == QueryType.ENTITY_RELATION:
                 # 实体关系查询
-                paths = self.multi_hop_traversal(graph_query)
-                results.extend(self._paths_to_documents(paths, query))
-            
+                paths = self.multi_hop_traversal(graph_query) # 获取路径结果，输入：图查询对象，输出：路径列表
+                results.extend(self._paths_to_documents(paths, query)) # 转换为Document对象，输入：路径列表和查询，输出：Document列表
+
             # 3. 图结构相关性排序
-            results = self._rank_by_graph_relevance(results, query)
+            results = self._rank_by_graph_relevance(results, query) # 基于图相关性排序，输入：Document列表和查询，输出：排序后的Document列表
             
             logger.info(f"图RAG检索完成，返回 {len(results[:top_k])} 个结果")
             return results[:top_k]
@@ -462,30 +462,33 @@ class GraphRAGRetrieval:
     # ========== 辅助方法 ==========
     
     def _parse_neo4j_path(self, record) -> Optional[GraphPath]:
-        """解析Neo4j路径记录"""
+        """解析Neo4j路径记录
+           输入：Neo4j查询结果记录
+           输出：GraphPath对象
+        """
         try:
-            path_nodes = []
-            for node in record["path_nodes"]:
+            path_nodes = [] # 路径节点列表
+            for node in record["path_nodes"]: # 遍历路径中的每个节点
                 path_nodes.append({
                     "id": node.get("nodeId", ""),
                     "name": node.get("name", ""),
-                    "labels": list(node.labels),
-                    "properties": dict(node)
+                    "labels": list(node.labels), # Neo4j节点标签
+                    "properties": dict(node) # 节点属性字典
                 })
             
             relationships = []
             for rel in record["rels"]:
                 relationships.append({
-                    "type": type(rel).__name__,
-                    "properties": dict(rel)
+                    "type": type(rel).__name__, # 关系类型
+                    "properties": dict(rel) # 关系属性字典
                 })
             
             return GraphPath(
-                nodes=path_nodes,
-                relationships=relationships,
-                path_length=record["path_len"],
-                relevance_score=record["relevance"],
-                path_type="multi_hop"
+                nodes=path_nodes, # 路径节点列表
+                relationships=relationships, # 路径关系列表
+                path_length=record["path_len"], # 路径长度
+                relevance_score=record["relevance"], # 相关性评分
+                path_type="multi_hop" # 路径类型
             )
             
         except Exception as e:
@@ -495,15 +498,15 @@ class GraphRAGRetrieval:
     def _build_knowledge_subgraph(self, record) -> KnowledgeSubgraph:
         """构建知识子图对象"""
         try:
-            central_nodes = [dict(record["source"])]
-            connected_nodes = [dict(node) for node in record["nodes"]]
-            relationships = [dict(rel) for rel in record["rels"]]
-            
+            central_nodes = [dict(record["source"])] # 中心节点列表
+            connected_nodes = [dict(node) for node in record["nodes"]] # 连接节点列表
+            relationships = [dict(rel) for rel in record["rels"]] # 关系列表
+             
             return KnowledgeSubgraph(
-                central_nodes=central_nodes,
-                connected_nodes=connected_nodes,
-                relationships=relationships,
-                graph_metrics=record["metrics"],
+                central_nodes=central_nodes, # 中心节点列表
+                connected_nodes=connected_nodes, # 连接节点列表
+                relationships=relationships, # 关系列表
+                graph_metrics=record["metrics"], # 图谱指标
                 reasoning_chains=[]
             )
         except Exception as e:
@@ -522,7 +525,7 @@ class GraphRAGRetrieval:
         
         for i, path in enumerate(paths):
             # 构建路径描述
-            path_desc = self._build_path_description(path)
+            path_desc = self._build_path_description(path) # 构建路径描述字符串，输入：GraphPath对象，输出：路径描述字符串
             
             doc = Document(
                 page_content=path_desc,
@@ -570,10 +573,10 @@ class GraphRAGRetrieval:
             
         desc_parts = []
         for i, node in enumerate(path.nodes):
-            desc_parts.append(node.get("name", f"节点{i}"))
-            if i < len(path.relationships):
-                rel_type = path.relationships[i].get("type", "相关")
-                desc_parts.append(f" --{rel_type}--> ")
+            desc_parts.append(node.get("name", f"节点{i}")) # 节点名称，如果没有则用节点索引代替
+            if i < len(path.relationships): # 添加关系描述
+                rel_type = path.relationships[i].get("type", "相关") # 关系类型，如果没有则用“相关”代替
+                desc_parts.append(f" --{rel_type}--> ") # 关系描述格式
         
         return "".join(desc_parts)
     
@@ -593,8 +596,8 @@ class GraphRAGRetrieval:
     
     def _analyze_query_complexity(self, query: str) -> float:
         """分析查询复杂度"""
-        complexity_indicators = ["什么", "如何", "为什么", "哪些", "关系", "影响", "原因"]
-        score = sum(1 for indicator in complexity_indicators if indicator in query)
+        complexity_indicators = ["什么", "如何", "为什么", "哪些", "关系", "影响", "原因"] # 复杂度指示词
+        score = sum(1 for indicator in complexity_indicators if indicator in query)  # 计算复杂度得分，每出现一个指示词加1分
         return min(score / len(complexity_indicators), 1.0)
     
     def _identify_reasoning_patterns(self, subgraph: KnowledgeSubgraph) -> List[str]:
